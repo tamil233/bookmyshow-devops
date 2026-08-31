@@ -1,0 +1,102 @@
+---
+- name: Deploy BookMyShow to K3s
+  hosts: k3s
+  become: true
+
+  vars:
+    aws_region: ap-south-1
+    ecr_registry: "404420994213.dkr.ecr.ap-south-1.amazonaws.com"
+
+  tasks:
+
+    - name: Check Kubernetes node
+      command: kubectl get nodes
+      become_user: ubuntu
+      register: nodes
+      changed_when: false
+
+    - name: Display Kubernetes nodes
+      debug:
+        var: nodes.stdout_lines
+
+    - name: Get ECR authentication token
+      shell: |
+        aws ecr get-login-password --region {{ aws_region }}
+      become_user: ubuntu
+      register: ecr_password
+      no_log: true
+      changed_when: false
+
+    - name: Create ECR image pull secret
+      shell: |
+        kubectl create secret docker-registry ecr-registry-secret \
+          --docker-server={{ ecr_registry }} \
+          --docker-username=AWS \
+          --docker-password='{{ ecr_password.stdout }}' \
+          --dry-run=client -o yaml | kubectl apply -f -
+      become_user: ubuntu
+      no_log: true
+
+    - name: Copy Kubernetes deployment manifest
+      copy:
+        src: "{{ playbook_dir }}/../Book-My-Show/deployment.yml"
+        dest: /tmp/bms-deployment.yml
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+
+    - name: Copy Kubernetes service manifest
+      copy:
+        src: "{{ playbook_dir }}/../Book-My-Show/service.yml"
+        dest: /tmp/bms-service.yml
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+
+    - name: Deploy BookMyShow application
+      command: kubectl apply -f /tmp/bms-deployment.yml
+      become_user: ubuntu
+
+    - name: Deploy BookMyShow service
+      command: kubectl apply -f /tmp/bms-service.yml
+      become_user: ubuntu
+
+    - name: Add ECR pull secret to deployment
+      command: kubectl patch deployment bms-app --type=strategic -p '{"spec":{"template":{"spec":{"imagePullSecrets":[{"name":"ecr-registry-secret"}]}}}}'
+      become_user: ubuntu
+
+    - name: Wait for BookMyShow deployment
+      command: kubectl rollout status deployment/bms-app --timeout=180s
+      become_user: ubuntu
+
+    - name: Get BookMyShow pods
+      command: kubectl get pods -l app=bms -o wide
+      become_user: ubuntu
+      register: pods
+      changed_when: false
+
+    - name: Display BookMyShow pods
+      debug:
+        var: pods.stdout_lines
+
+    - name: Get BookMyShow service
+      command: kubectl get svc bms-service
+      become_user: ubuntu
+      register: service
+      changed_when: false
+
+    - name: Display BookMyShow service
+      debug:
+        var: service.stdout_lines
+
+    - name: Copy Kubernetes ingress manifest
+      copy:
+        src: "{{ playbook_dir }}/../Book-My-Show/ingress.yml"
+        dest: /tmp/bms-ingress.yml
+        owner: ubuntu
+        group: ubuntu
+        mode: "0644"
+
+    - name: Deploy BookMyShow ingress
+      command: kubectl apply -f /tmp/bms-ingress.yml
+      become_user: ubuntu

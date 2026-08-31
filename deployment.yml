@@ -15,7 +15,7 @@ spec:
         app: bms
     spec:
       containers:
-      - name: bms-container
-        image: kastrov/bms:latest  # Replace with your Docker image
-        ports:
-        - containerPort: 3000  # Replace with the port your app runs on
+        - name: bms-container
+          image: 404420994213.dkr.ecr.ap-south-1.amazonaws.com/bookmyshow:latest
+          ports:
+            - containerPort: 3000
